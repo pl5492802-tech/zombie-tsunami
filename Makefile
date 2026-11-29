@@ -1,22 +1,56 @@
-# Makefile MODELO para libxenon (Xbox 360 homebrew) + SDL 1.2
-# Se voce ja tem um Makefile funcionando no projeto do JogoCoelho,
-# use o SEU Makefile e apenas troque TARGET e a lista de fontes.
+# Makefile para libxenon + libSDLXenon (baseado no Makefile do sdlquake-libxenon)
+# Gera zumbitsunami.elf32 na raiz do projeto.
+.SUFFIXES:
+
 ifeq ($(strip $(DEVKITXENON)),)
 $(error "Defina DEVKITXENON, ex.: export DEVKITXENON=/usr/local/xenon")
 endif
 
 include $(DEVKITXENON)/rules
 
-TARGET  := zumbitsunami
-SOURCES := main.c
-CFLAGS  += -O2 -Wall -std=gnu99
-LIBS    := -lSDL -lxenon -lm
+TARGET   := zumbitsunami
+BUILD    := build
+SOURCES  := .
+DATA     :=
+INCLUDES :=
+SDLINC   := $(DEVKITXENON)/usr/include/SDL/
 
-all: $(TARGET).elf32
+CFLAGS   = -ffunction-sections -fdata-sections -mno-altivec -mhard-float -mcpu=cell -mtune=cell -m32 -fno-pic -mpowerpc64 -g -O2 -Wall -DXENON $(MACHDEP) $(INCLUDE)
+CXXFLAGS = $(CFLAGS)
+LDFLAGS  = -g $(MACHDEP) -Wl,--gc-sections -Wl,-Map,$(notdir $@).map
+LIBS     := -lSDL -lxenon -lm -lz
+LIBDIRS  :=
 
-$(TARGET).elf32: $(SOURCES)
-	$(CC) $(CFLAGS) $(SOURCES) $(LDFLAGS) $(LIBS) -o $(TARGET).elf
-	$(OBJCOPY) -O elf32-powerpc --adjust-vma 0x80000000 $(TARGET).elf $(TARGET).elf32
+ifneq ($(BUILD),$(notdir $(CURDIR)))
+
+export OUTPUT := $(CURDIR)/$(TARGET)
+export VPATH  := $(CURDIR)
+export DEPSDIR := $(CURDIR)/$(BUILD)
+
+CFILES := $(notdir $(wildcard $(CURDIR)/*.c))
+export LD := $(CC)
+export OFILES := $(CFILES:.c=.o)
+
+export INCLUDE := -I$(CURDIR)/$(BUILD) -I$(LIBXENON_INC) -I$(SDLINC)
+export LIBPATHS := -L$(LIBXENON_LIB)
+
+.PHONY: $(BUILD) clean
+
+$(BUILD):
+	@[ -d $@ ] || mkdir -p $@
+	@make --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
 
 clean:
-	rm -f $(TARGET).elf $(TARGET).elf32 $(TARGET).xex
+	@echo clean ...
+	@rm -fr $(BUILD) $(OUTPUT).elf $(OUTPUT).elf32
+
+else
+
+DEPENDS := $(OFILES:.o=.d)
+
+$(OUTPUT).elf32: $(OUTPUT).elf
+$(OUTPUT).elf: $(OFILES)
+
+-include $(DEPENDS)
+
+endif

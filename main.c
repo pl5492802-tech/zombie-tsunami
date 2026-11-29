@@ -10,7 +10,7 @@
  *   BACK   = sair
  * Teclado (teste no PC): ESPACO/CIMA = pular, ENTER = start, ESC = sair
  */
-#include <SDL/SDL.h>
+#include <SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

@@ -15,8 +15,8 @@ pule carros e buracos (bater tira 1/3 da horde). Zerou a horde = fim de jogo.
 
 ## Arquivos
 - main.c  - o jogo inteiro (1 arquivo)
-- Makefile - modelo de build para libxenon
-- .github/workflows/gerar-xex.yml - modelo do workflow que gera o .xex
+- Makefile - build para libxenon + libSDLXenon (gera zumbitsunami.elf32)
+- .github/workflows/gerar-xex.yml - compila no GitHub Actions (Docker free60/libxenon)
 
 ## Testar no PC (Linux, opcional)
     sudo apt install libsdl1.2-dev
