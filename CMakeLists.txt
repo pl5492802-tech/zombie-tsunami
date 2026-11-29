@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.25)
+project(default C)
+add_executable(default main.c gfx.c)
+set_target_properties(default PROPERTIES C_STANDARD 17 C_EXTENSIONS ON)
+target_include_directories(default PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+xsdk_add_xex(default)

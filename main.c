@@ -1,6 +1,6 @@
 /*
  * ZUMBI TSUNAMI 360 - demake nao oficial (fan game, sem fins lucrativos)
- * Jogo original em C + SDL 1.2 para Xbox 360 (libxenon).
+ * Jogo em C para o Xbox 360 (Aurora / RGH-JTAG), feito com o xsdk. Gera default.xex.
  * Toda a arte e desenhada por codigo (retangulos). Nenhum asset do jogo
  * original da Mobigame foi usado.
  *
@@ -8,13 +8,18 @@
  *   A      = pular (aperte de novo no ar para pulo duplo)
  *   START  = pausar / iniciar
  *   BACK   = sair
- * Teclado (teste no PC): ESPACO/CIMA = pular, ENTER = start, ESC = sair
  */
-#include <SDL.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
+
+#include "gfx.h"
+#include "xsdk/gpu.h"
+#include "xsdk/kernel.h"
+#include "xsdk/log.h"
+#include "xsdk/present.h"
+#include "xsdk/text.h"
 
 /* ---- tela ---- */
 #define SW 1280
@@ -26,11 +31,6 @@
 #define PX 120               /* posicao X do lider da horda */
 #define DT (1.0f / 60.0f)
 
-/* ---- botoes do controle (mapeamento SDL do libxenon; ajuste se precisar) ---- */
-#define BTN_A     0
-#define BTN_BACK  6
-#define BTN_START 7
-
 enum { ST_TITLE, ST_PLAY, ST_PAUSE, ST_OVER };
 enum { O_NONE, O_HUMAN, O_CAR, O_COIN, O_PIT };
 
@@ -41,7 +41,6 @@ typedef struct {
 } Obj;
 
 #define MAXOBJ 96
-static SDL_Surface *scr;
 static Obj objs[MAXOBJ];
 
 static int state = ST_TITLE;
@@ -67,75 +66,30 @@ static unsigned hash(int i)
     return h;
 }
 
-#define RGB(r, g, b) SDL_MapRGB(scr->format, (r), (g), (b))
+#define RGB(r, g, b) (0xFF000000u | (uint32_t)(r) << 16 | (uint32_t)(g) << 8 | (uint32_t)(b))
 
 /* retangulo em coordenadas logicas, com recorte manual */
-static void R(float x, float y, float w, float h, Uint32 c)
+static void R(float x, float y, float w, float h, uint32_t c)
 {
     int x0 = (int)(x * SC) + ox, y0 = (int)(y * SC) + oy;
     int x1 = (int)((x + w) * SC) + ox, y1 = (int)((y + h) * SC) + oy;
-    SDL_Rect r;
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
     if (x1 > SW) x1 = SW;
     if (y1 > SH) y1 = SH;
     if (x1 <= x0 || y1 <= y0) return;
-    r.x = (Sint16)x0; r.y = (Sint16)y0;
-    r.w = (Uint16)(x1 - x0); r.h = (Uint16)(y1 - y0);
-    SDL_FillRect(scr, &r, c);
+    gfx_rect(x0, y0, x1 - x0, y1 - y0, c);
 }
 
-/* ---- fonte 5x7 embutida (A-Z, 0-9, alguns simbolos) ---- */
-static const unsigned char F_DIG[10][7] = {
-    {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E},{0x04,0x0C,0x04,0x04,0x04,0x04,0x0E},
-    {0x0E,0x11,0x01,0x02,0x04,0x08,0x1F},{0x1F,0x02,0x04,0x02,0x01,0x11,0x0E},
-    {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02},{0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E},
-    {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E},{0x1F,0x01,0x02,0x04,0x08,0x08,0x08},
-    {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E},{0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C}};
-static const unsigned char F_ALF[26][7] = {
-    {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11},{0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E},
-    {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E},{0x1E,0x11,0x11,0x11,0x11,0x11,0x1E},
-    {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F},{0x1F,0x10,0x10,0x1E,0x10,0x10,0x10},
-    {0x0E,0x11,0x10,0x17,0x11,0x11,0x0F},{0x11,0x11,0x11,0x1F,0x11,0x11,0x11},
-    {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E},{0x07,0x02,0x02,0x02,0x02,0x12,0x0C},
-    {0x11,0x12,0x14,0x18,0x14,0x12,0x11},{0x10,0x10,0x10,0x10,0x10,0x10,0x1F},
-    {0x11,0x1B,0x15,0x15,0x11,0x11,0x11},{0x11,0x11,0x19,0x15,0x13,0x11,0x11},
-    {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E},{0x1E,0x11,0x11,0x1E,0x10,0x10,0x10},
-    {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D},{0x1E,0x11,0x11,0x1E,0x14,0x12,0x11},
-    {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E},{0x1F,0x04,0x04,0x04,0x04,0x04,0x04},
-    {0x11,0x11,0x11,0x11,0x11,0x11,0x0E},{0x11,0x11,0x11,0x11,0x11,0x0A,0x04},
-    {0x11,0x11,0x11,0x15,0x15,0x15,0x0A},{0x11,0x11,0x0A,0x04,0x0A,0x11,0x11},
-    {0x11,0x11,0x11,0x0A,0x04,0x04,0x04},{0x1F,0x01,0x02,0x04,0x08,0x10,0x1F}};
+/* texto na fonte do xsdk (10x20 por celula, ampliada k vezes); x e y em coordenadas logicas */
+static int text_w(const char *s, int k) { return (int)strlen(s) * 5 * k; }
 
-static const unsigned char *glyph(int ch, unsigned char *tmp)
+static void text(int x, int y, int k, uint32_t c, const char *s)
 {
-    memset(tmp, 0, 7);
-    if (ch >= '0' && ch <= '9') return F_DIG[ch - '0'];
-    ch = toupper(ch);
-    if (ch >= 'A' && ch <= 'Z') return F_ALF[ch - 'A'];
-    if (ch == ':') { tmp[1] = 0x04; tmp[5] = 0x04; }
-    else if (ch == '-') { tmp[3] = 0x1F; }
-    else if (ch == '!') { tmp[0] = tmp[1] = tmp[2] = tmp[3] = tmp[4] = 0x04; tmp[6] = 0x04; }
-    else if (ch == '.') { tmp[5] = tmp[6] = 0x0C; }
-    return tmp;
+    gfx_text(x * SC, y * SC, k, c, s);
 }
 
-static int text_w(const char *s, int k) { return (int)strlen(s) * 6 * k; }
-
-static void text(int x, int y, int k, Uint32 c, const char *s)
-{
-    unsigned char tmp[7];
-    for (; *s; s++, x += 6 * k) {
-        const unsigned char *g = glyph(*s, tmp);
-        int row, col;
-        for (row = 0; row < 7; row++)
-            for (col = 0; col < 5; col++)
-                if (g[row] & (0x10 >> col))
-                    R((float)(x + col * k), (float)(y + row * k), (float)k, (float)k, c);
-    }
-}
-
-static void text_c(int y, int k, Uint32 c, const char *s)
+static void text_c(int y, int k, uint32_t c, const char *s)
 {
     text((LW - text_w(s, k)) / 2, y, k, c, s);
 }
@@ -264,8 +218,8 @@ static void update(float dt)
 /* ---- desenho ---- */
 static void draw_zombie(float x, float feet, int idx, int step)
 {
-    Uint32 skin = RGB(110, 190, 90), dark = RGB(60, 120, 50), eye = RGB(200, 30, 30);
-    Uint32 cloth[3];
+    uint32_t skin = RGB(110, 190, 90), dark = RGB(60, 120, 50), eye = RGB(200, 30, 30);
+    uint32_t cloth[3];
     int leg = (step + idx) % 2;
     cloth[0] = RGB(120, 70, 50); cloth[1] = RGB(70, 80, 130); cloth[2] = RGB(130, 110, 60);
     R(x + 2, feet - 16, 6, 6, skin);
@@ -294,9 +248,9 @@ static void draw_horde(int count, float feet, int blink)
 static void draw_world(void)
 {
     int i, k;
-    Uint32 sky1 = RGB(40, 24, 70), sky2 = RGB(90, 50, 110), sky3 = RGB(160, 80, 120);
-    Uint32 bld = RGB(28, 18, 46), win = RGB(230, 200, 90), gr = RGB(70, 52, 40), grtop = RGB(60, 110, 50);
-    Uint32 road = RGB(50, 50, 58);
+    uint32_t sky1 = RGB(40, 24, 70), sky2 = RGB(90, 50, 110), sky3 = RGB(160, 80, 120);
+    uint32_t bld = RGB(28, 18, 46), win = RGB(230, 200, 90), gr = RGB(70, 52, 40), grtop = RGB(60, 110, 50);
+    uint32_t road = RGB(50, 50, 58);
 
     R(0, 0, LW, 120, sky1);
     R(0, 120, LW, 90, sky2);
@@ -361,12 +315,12 @@ static void draw_world(void)
 static void draw_hud(void)
 {
     char buf[64];
-    Uint32 w = RGB(255, 255, 255), y = RGB(250, 205, 40), g = RGB(130, 230, 100);
-    sprintf(buf, "ZUMBIS: %d", n);               text(10, 8, 2, g, buf);
-    sprintf(buf, "PONTOS: %d", (int)(dist / 10) + eaten * 50 + coins * 10);
+    uint32_t w = RGB(255, 255, 255), y = RGB(250, 205, 40), g = RGB(130, 230, 100);
+    snprintf(buf, sizeof buf, "ZUMBIS: %d", n);               text(10, 8, 2, g, buf);
+    snprintf(buf, sizeof buf, "PONTOS: %d", (int)(dist / 10) + eaten * 50 + coins * 10);
     text(10, 26, 2, w, buf);
-    sprintf(buf, "MOEDAS: %d", coins);            text(10, 44, 2, y, buf);
-    sprintf(buf, "RECORDE: %d", best);
+    snprintf(buf, sizeof buf, "MOEDAS: %d", coins);            text(10, 44, 2, y, buf);
+    snprintf(buf, sizeof buf, "RECORDE: %d", best);
     text(LW - text_w(buf, 2) - 10, 8, 2, w, buf);
 }
 
@@ -395,9 +349,9 @@ static void draw(void)
         char buf[64];
         R(120, 90, 400, 170, RGB(20, 10, 35));
         text_c(105, 4, RGB(230, 70, 70), "FIM DE JOGO");
-        sprintf(buf, "PONTOS: %d", (int)(dist / 10) + eaten * 50 + coins * 10);
+        snprintf(buf, sizeof buf, "PONTOS: %d", (int)(dist / 10) + eaten * 50 + coins * 10);
         text_c(150, 3, RGB(255, 255, 255), buf);
-        sprintf(buf, "HUMANOS COMIDOS: %d", eaten);
+        snprintf(buf, sizeof buf, "HUMANOS COMIDOS: %d", eaten);
         text_c(182, 2, RGB(130, 230, 100), buf);
         text_c(215, 2, RGB(250, 205, 40), "A: JOGAR DE NOVO   BACK: SAIR");
     }
@@ -417,85 +371,51 @@ static void press_action(void)
     else if (state == ST_TITLE || state == ST_OVER) { reset_game(); state = ST_PLAY; }
 }
 
-static void handle_events(void)
+static void ler_controles(void)
 {
-    SDL_Event e;
-    while (SDL_PollEvent(&e)) {
-        if (e.type == SDL_QUIT) running = 0;
-        else if (e.type == SDL_JOYBUTTONDOWN) {
-            if (e.jbutton.button == BTN_BACK) running = 0;
-            else if (e.jbutton.button == BTN_START) press_start();
-            else if (e.jbutton.button == BTN_A) press_action();
-            else if (state == ST_TITLE) press_action();
-        } else if (e.type == SDL_KEYDOWN) {
-            SDLKey k = e.key.keysym.sym;
-            if (k == SDLK_ESCAPE) running = 0;
-            else if (k == SDLK_RETURN) press_start();
-            else if (k == SDLK_SPACE || k == SDLK_UP) press_action();
+    static uint16_t antes[4];
+    int i;
+    for (i = 0; i < 4; i++) {
+        INPUT_STATE c = { 0 };
+        uint16_t b, novo;
+        if (XamInputGetState((uint32_t)i, 0, &c) != ERROR_SUCCESS) { antes[i] = 0; continue; }
+        b = c.gamepad.buttons;
+        novo = (uint16_t)(b & ~antes[i]);
+        antes[i] = b;
+        if (novo & INPUT_GAMEPAD_BACK) running = 0;
+        else if (novo & INPUT_GAMEPAD_START) press_start();
+        else if (novo & INPUT_GAMEPAD_A) press_action();
+        else if (novo & (INPUT_GAMEPAD_B | INPUT_GAMEPAD_X | INPUT_GAMEPAD_Y)) {
+            if (state == ST_TITLE) press_action();
         }
     }
 }
 
-int main(int argc, char **argv)
+int main(void)
 {
-    Uint32 last;
-    float acc = 0;
-    (void)argc; (void)argv;
-
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_TIMER) < 0) {
-        fprintf(stderr, "SDL_Init falhou: %s\n", SDL_GetError());
+    uint32_t largura = 0, altura = 0;
+    if (!NT_SUCCESS(xsdk_gpu_open())) return 1;
+    if (!NT_SUCCESS(xsdk_present_open(XSDK_DISPLAY_720P, 2, 1, &largura, &altura))) return 1;
+    if (!NT_SUCCESS(xsdk_text_open()) || !gfx_open()) {
+        xsdk_log_write("zumbi: falha ao carregar os graficos");
         return 1;
     }
-    scr = SDL_SetVideoMode(SW, SH, 32, SDL_SWSURFACE);
-    if (!scr) {
-        fprintf(stderr, "SDL_SetVideoMode falhou: %s\n", SDL_GetError());
-        return 1;
-    }
-    SDL_ShowCursor(SDL_DISABLE);
-    if (SDL_NumJoysticks() > 0) SDL_JoystickOpen(0);
-    SDL_JoystickEventState(SDL_ENABLE);
     reset_game();
 
-#ifdef AUTOTEST
-    /* teste automatico no PC: joga sozinho e salva capturas de tela */
-    {
-        int f;
-        state = ST_TITLE;
-        for (f = 0; f < 3600 && running; f++) {
-            int i;
-            if (f == 30) { SDL_Surface *s = scr; draw(); SDL_SaveBMP(s, "shot_title.bmp"); press_action(); }
-            if (state == ST_PLAY) {
-                for (i = 0; i < MAXOBJ; i++) {
-                    Obj *o = &objs[i];
-                    if (o->alive && (o->type == O_CAR || o->type == O_PIT) &&
-                        o->x - PX < 90 && o->x - PX > 20 && jumps == 0) jump_req = 1;
-                }
-            } else if (state == ST_OVER) { press_action(); }
-            update(DT);
-            if (f == 600) { draw(); SDL_SaveBMP(scr, "shot_play.bmp"); }
-            if (f == 1500) { draw(); SDL_SaveBMP(scr, "shot_play2.bmp"); }
-        }
-        printf("teste ok: n=%d dist=%.0f coins=%d eaten=%d best=%d state=%d\n", n, dist, coins, eaten, best, state);
-        SDL_Quit();
-        return 0;
-    }
-#endif
-
-    last = SDL_GetTicks();
     while (running) {
-        Uint32 now;
-        float frame;
-        handle_events();
-        now = SDL_GetTicks();
-        frame = (now - last) / 1000.0f;
-        last = now;
-        if (frame > 0.1f) frame = 0.1f;
-        acc += frame;
-        while (acc >= DT) { update(DT); acc -= DT; }
+        uint32_t endereco;
+        ler_controles();
+        update(DT);
+        if (!NT_SUCCESS(xsdk_present_begin(&endereco, 5000))) break;
+        xsdk_gpu_set_target(largura, altura);
+        gfx_frame(((int)largura - SW) / 2, ((int)altura - SH) / 2);
         draw();
-        SDL_Flip(scr);
-        SDL_Delay(1);
+        xsdk_gpu_resolve(endereco, largura, altura, 0xFF000000);
+        xsdk_present_end();
     }
-    SDL_Quit();
+    /* a saida do titulo libera a GPU e a memoria */
+    xsdk_present_close();
+    xsdk_text_close();
+    xsdk_gpu_close();
     return 0;
 }
